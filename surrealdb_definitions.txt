@@ -1,0 +1,179 @@
+-- ------------------------------
+-- TABLE attachment
+-- ------------------------------
+
+DEFINE TABLE attachment TYPE NORMAL SCHEMALESS PERMISSIONS NONE;
+
+-- ------------------------------
+-- FIELDS
+-- ------------------------------
+
+DEFINE FIELD created_at ON attachment TYPE datetime DEFAULT time::now() PERMISSIONS FULL;
+DEFINE FIELD name ON attachment TYPE string PERMISSIONS FULL;
+DEFINE FIELD task ON attachment TYPE record<task> PERMISSIONS FULL;
+DEFINE FIELD updated_at ON attachment TYPE datetime VALUE time::now() PERMISSIONS FULL;
+
+
+
+-- ------------------------------
+-- TABLE comment
+-- ------------------------------
+
+DEFINE TABLE comment TYPE NORMAL SCHEMALESS PERMISSIONS NONE;
+
+-- ------------------------------
+-- FIELDS
+-- ------------------------------
+
+DEFINE FIELD author ON comment TYPE record<user> PERMISSIONS FULL;
+DEFINE FIELD content ON comment TYPE string PERMISSIONS FULL;
+DEFINE FIELD replies ON comment TYPE array<object> DEFAULT [] PERMISSIONS FULL;
+DEFINE FIELD replies[*] ON comment TYPE object PERMISSIONS FULL;
+DEFINE FIELD task ON comment TYPE record<task> PERMISSIONS FULL;
+DEFINE FIELD timestamp ON comment TYPE datetime DEFAULT time::now() PERMISSIONS FULL;
+
+
+
+-- ------------------------------
+-- TABLE milestone
+-- ------------------------------
+
+DEFINE TABLE milestone TYPE NORMAL SCHEMAFULL PERMISSIONS NONE;
+
+-- ------------------------------
+-- FIELDS
+-- ------------------------------
+
+DEFINE FIELD date ON milestone TYPE datetime PERMISSIONS FULL;
+DEFINE FIELD description ON milestone TYPE option<string> PERMISSIONS FULL;
+DEFINE FIELD name ON milestone TYPE string PERMISSIONS FULL;
+DEFINE FIELD project ON milestone TYPE record<project> PERMISSIONS FULL;
+DEFINE FIELD status ON milestone TYPE string ASSERT $value INSIDE ['open', 'completed'] PERMISSIONS FULL;
+
+-- ------------------------------
+-- EVENTS
+-- ------------------------------
+
+DEFINE EVENT milestone_days_between ON milestone WHEN $before.date != $after.date THEN (UPDATE succeeded_by WHERE in = $value.id OR out = $value.id);
+
+
+
+-- ------------------------------
+-- TABLE project
+-- ------------------------------
+
+DEFINE TABLE project TYPE NORMAL SCHEMAFULL PERMISSIONS NONE;
+
+-- ------------------------------
+-- FIELDS
+-- ------------------------------
+
+DEFINE FIELD created_at ON project TYPE datetime DEFAULT time::now() PERMISSIONS FULL;
+DEFINE FIELD description ON project TYPE option<string> PERMISSIONS FULL;
+DEFINE FIELD name ON project TYPE string ASSERT $value != NONE PERMISSIONS FULL;
+DEFINE FIELD owner ON project TYPE record<user> PERMISSIONS FULL;
+DEFINE FIELD specifications ON project FLEXIBLE TYPE object PERMISSIONS FULL;
+DEFINE FIELD specifications.billing_cycle ON project TYPE string ASSERT $value INSIDE ['bi-weekly', 'monthly', 'quarterly'] PERMISSIONS FULL;
+DEFINE FIELD status ON project TYPE string ASSERT $value INSIDE ['active', 'completed', 'archived'] PERMISSIONS FULL;
+
+
+
+-- ------------------------------
+-- TABLE task
+-- ------------------------------
+
+DEFINE TABLE task TYPE NORMAL SCHEMAFULL PERMISSIONS NONE;
+
+-- ------------------------------
+-- FIELDS
+-- ------------------------------
+
+DEFINE FIELD assignee ON task TYPE option<record<user>> PERMISSIONS FULL;
+DEFINE FIELD comments ON task FLEXIBLE TYPE array<record<comment>> DEFAULT [] PERMISSIONS FULL;
+DEFINE FIELD comments[*] ON task FLEXIBLE TYPE record<comment> PERMISSIONS FULL;
+DEFINE FIELD created_at ON task TYPE datetime DEFAULT time::now() PERMISSIONS FULL;
+DEFINE FIELD description ON task TYPE option<string> PERMISSIONS FULL;
+DEFINE FIELD due_date ON task TYPE option<datetime> PERMISSIONS FULL;
+DEFINE FIELD duration ON task TYPE option<int> PERMISSIONS FULL;
+DEFINE FIELD name ON task TYPE string PERMISSIONS FULL;
+DEFINE FIELD priority ON task TYPE option<string> ASSERT $value INSIDE ['low', 'medium', 'high'] PERMISSIONS FULL;
+DEFINE FIELD project ON task TYPE record<project> PERMISSIONS FULL;
+DEFINE FIELD start_date ON task TYPE option<datetime> PERMISSIONS FULL;
+DEFINE FIELD status ON task TYPE string ASSERT $value INSIDE ['to do', 'open', 'done'] PERMISSIONS FULL;
+
+
+
+-- ------------------------------
+-- TABLE user
+-- ------------------------------
+
+DEFINE TABLE user TYPE NORMAL SCHEMAFULL PERMISSIONS NONE;
+
+-- ------------------------------
+-- FIELDS
+-- ------------------------------
+
+DEFINE FIELD capacity_per_week ON user TYPE option<int> PERMISSIONS FULL;
+DEFINE FIELD email ON user TYPE string PERMISSIONS FULL;
+DEFINE FIELD is_admin ON user TYPE bool DEFAULT false PERMISSIONS FULL;
+DEFINE FIELD name ON user TYPE string PERMISSIONS FULL;
+
+
+
+-- ------------------------------
+-- TABLE depends_on
+-- ------------------------------
+
+DEFINE TABLE depends_on TYPE RELATION IN task OUT task SCHEMALESS PERMISSIONS NONE;
+
+-- ------------------------------
+-- FIELDS
+-- ------------------------------
+
+DEFINE FIELD in ON depends_on TYPE record<task> PERMISSIONS FULL;
+DEFINE FIELD is_blocker ON depends_on TYPE bool DEFAULT true PERMISSIONS FULL;
+DEFINE FIELD out ON depends_on TYPE record<task> PERMISSIONS FULL;
+DEFINE FIELD pause ON depends_on TYPE int PERMISSIONS FULL;
+
+
+
+-- ------------------------------
+-- TABLE member_of
+-- ------------------------------
+
+DEFINE TABLE member_of TYPE RELATION IN user OUT project SCHEMALESS PERMISSIONS NONE;
+
+-- ------------------------------
+-- FIELDS
+-- ------------------------------
+
+DEFINE FIELD assigned_capacity_per_week ON member_of TYPE int PERMISSIONS FULL;
+DEFINE FIELD in ON member_of TYPE record<user> PERMISSIONS FULL;
+DEFINE FIELD joined_at ON member_of TYPE datetime DEFAULT time::now() PERMISSIONS FULL;
+DEFINE FIELD out ON member_of TYPE record<project> PERMISSIONS FULL;
+
+
+
+-- ------------------------------
+-- TABLE succeeded_by
+-- ------------------------------
+
+DEFINE TABLE succeeded_by TYPE RELATION IN milestone OUT milestone SCHEMALESS PERMISSIONS NONE;
+
+-- ------------------------------
+-- FIELDS
+-- ------------------------------
+
+DEFINE FIELD days_between ON succeeded_by TYPE int DEFAULT duration::days(out.date - in.date) VALUE duration::days(out.date - in.date) PERMISSIONS FULL;
+DEFINE FIELD in ON succeeded_by TYPE record<milestone> PERMISSIONS FULL;
+DEFINE FIELD out ON succeeded_by TYPE record<milestone> PERMISSIONS FULL;
+
+-- ------------------------------
+-- EVENTS
+-- ------------------------------
+
+DEFINE EVENT limit_succeeded_by ON succeeded_by WHEN $event = 'CREATE' THEN {
+LET $count_out = (SELECT count() FROM succeeded_by WHERE out = $after.out GROUP ALL)[0].count;
+LET $count_in = (SELECT count() FROM succeeded_by WHERE in = $after.in GROUP ALL)[0].count;
+IF $count_out > 1 OR $count_in > 1 { THROW 'Only 1 Milestone -> Milestone connection possible'; };
+};

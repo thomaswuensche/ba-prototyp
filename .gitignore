@@ -1,0 +1,7 @@
+mydatabase.db/*
+history.txt
+.env
+__pycache__/
+.python-version
+credentials.py
+.DS_Store
